@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bel Sekolah Otomatis</title>
+    <style>
+        * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { background-color: #f0f4f8; color: #1e293b; margin: 0; padding: 20px; display: flex; justify-content: center; }
+        .container { width: 100%; max-width: 800px; background: white; padding: 25px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.08); }
+        
+        .header { text-align: center; border-bottom: 2px solid #e2e8f0; padding-bottom: 20px; margin-bottom: 20px; }
+        .header h1 { margin: 0 0 10px 0; color: #0f172a; font-size: 24px; }
+        .clock-box { background: #0f172a; color: #38bdf8; padding: 15px; border-radius: 10px; display: inline-block; min-width: 280px; }
+        #jam { font-size: 42px; font-weight: bold; letter-spacing: 2px; margin: 0; }
+        #tanggal { font-size: 14px; color: #cbd5e1; margin-top: 5px; }
+
+        .status-bar { display: flex; justify-content: space-between; align-items: center; background: #e0f2fe; padding: 12px 18px; border-radius: 8px; margin-bottom: 20px; border-left: 5px solid #0284c7; }
+        .btn { padding: 10px 16px; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 14px; transition: 0.2s; }
+        .btn-primary { background: #0284c7; color: white; }
+        .btn-primary:hover { background: #0369a1; }
+        .btn-success { background: #16a34a; color: white; }
+        .btn-success:hover { background: #15803d; }
+        .btn-danger { background: #dc2626; color: white; padding: 6px 10px; font-size: 12px; }
+        .btn-test { background: #f59e0b; color: white; padding: 6px 10px; font-size: 12px; margin-right: 5px; }
+
+        .form-group { display: grid; grid-template-columns: 1fr 2fr auto; gap: 10px; margin-bottom: 20px; background: #f8fafc; padding: 15px; border-radius: 8px; border: 1px solid #e2e8f0; }
+        input { padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 14px; }
+        
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th, td { padding: 12px; text-align: left; border-bottom: 1px solid #e2e8f0; }
+        th { background-color: #f1f5f9; color: #334155; }
+        tr:hover { background-color: #f8fafc; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="header">
+        <h1>🔔 SISTEM BEL SEKOLAH OTOMATIS</h1>
+        <div class="clock-box">
+            <div id="jam">00:00:00</div>
+            <div id="tanggal">Memuat tanggal...</div>
+        </div>
+    </div>
+
+    <div class="status-bar">
+        <span id="status-audio">⚠️ Klik tombol di kanan agar browser mengizinkan suara bel otomatis.</span>
+        <button class="btn btn-success" onclick="aktifkanAudio()">🔊 Aktifkan Suara</button>
+    </div>
+
+    <div class="form-group">
+        <input type="time" id="input-waktu" required>
+        <input type="text" id="input-ket" placeholder="Teks pengumuman (Contoh: Jam pelajaran pertama dimulai)" required>
+        <button class="btn btn-primary" onclick="tambahJadwal()">+ Tambah Jadwal</button>
+    </div>
+
+    <table>
+        <thead>
+            <tr>
+                <th width="15%">Waktu</th>
+                <th width="55%">Keterangan / Teks Suara Bel</th>
+                <th width="30%">Aksi</th>
+            </tr>
+        </thead>
+        <tbody id="tabel-jadwal">
+            </tbody>
+    </table>
+</div>
+
+<script>
+    // Jadwal bawaan (otomatis tersimpan di browser)
+    let jadwalBel = JSON.parse(localStorage.getItem('jadwalBelSekolah')) || [
+        { waktu: "07:00", teks: "Saatnya jam pertama dimulai. Kepada seluruh siswa dipersilakan masuk ke kelas masing-masing." },
+        { waktu: "09:30", teks: "Waktu istirahat pertama telah tiba. Selamat beristirahat." },
+        { waktu: "10:00", teks: "Waktu istirahat telah selesai. Saatnya masuk kembali ke kelas." },
+        { waktu: "14:00", teks: "Seluruh kegiatan belajar mengajar hari ini telah selesai. Hati-hati di jalan." }
+    ];
+
+    let sudahBunyiMenitIni = "";
+
+    // Fungsi membuat nada bel (Chime) menggunakan Web Audio API
+    function mainkanNadaBel() {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const nada = [523.25, 659.25, 783.99, 1046.50]; // Do - Mi - Sol - Do tinggi
+        
+        nada.forEach((frekuensi, index) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(frekuensi, ctx.currentTime + index * 0.35);
+            
+            gain.gain.setValueAtTime(0.3, ctx.currentTime + index * 0.35);
+            gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + index * 0.35 + 0.8);
+            
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            
+            osc.start(ctx.currentTime + index * 0.35);
+            osc.stop(ctx.currentTime + index * 0.35 + 0.8);
+        });
+    }
+
+    // Fungsi membunyikan bel + suara pengumuman
+    function bunyikanBel(teks) {
+        mainkanNadaBel();
+        setTimeout(() => {
+            window.speechSynthesis.cancel();
+            const ucapan = new SpeechSynthesisUtterance(teks);
+            ucapan.lang = 'id-ID';
+            ucapan.rate = 0.95;
+            window.speechSynthesis.speak(ucapan);
+        }, 1600);
+    }
+
+    function aktifkanAudio() {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        ctx.resume();
+        document.getElementById('status-audio').innerHTML = "✅ <b>Sistem Audio Aktif!</b> Biarkan tab ini tetap terbuka.";
+        document.querySelector('.status-bar').style.background = "#dcfce7";
+        document.querySelector('.status-bar').style.borderColor = "#16a34a";
+        bunyikanBel("Sistem bel sekolah telah diaktifkan.");
+    }
+
+    function renderTabel() {
+        // Urutkan jadwal berdasarkan jam
+        jadwalBel.sort((a, b) => a.waktu.localeCompare(b.waktu));
+        localStorage.setItem('jadwalBelSekolah', JSON.stringify(jadwalBel));
+
+        const tbody = document.getElementById('tabel-jadwal');
+        tbody.innerHTML = '';
+
+        jadwalBel.forEach((item, index) => {
+            tbody.innerHTML += `
+                <tr>
+                    <td><b>${item.waktu}</b></td>
+                    <td>${item.teks}</td>
+                    <td>
+                        <button class="btn btn-test" onclick="bunyikanBel('${item.teks}')">▶ Tes</button>
+                        <button class="btn btn-danger" onclick="hapusJadwal(${index})">Hapus</button>
+                    </td>
+                </tr>
+            `;
+        });
+    }
+
+    function tambahJadwal() {
+        const waktu = document.getElementById('input-waktu').value;
+        const teks = document.getElementById('input-ket').value.trim();
+
+        if (!waktu || !teks) {
+            alert("Harap isi waktu dan teks pengumuman!");
+            return;
+        }
+
+        jadwalBel.push({ waktu, teks });
+        document.getElementById('input-waktu').value = '';
+        document.getElementById('input-ket').value = '';
+        renderTabel();
+    }
+
+    function hapusJadwal(index) {
+        if (confirm("Yakin ingin menghapus jadwal ini?")) {
+            jadwalBel.splice(index, 1);
+            renderTabel();
+        }
+    }
+
+    // Update jam setiap detik & cek jadwal
+    function updateWaktu() {
+        const sekarang = new Date();
+        const jam = String(sekarang.getHours()).padStart(2, '0');
+        const menit = String(sekarang.getMinutes()).padStart(2, '0');
+        const detik = String(sekarang.getSeconds()).padStart(2, '0');
+        const waktuSekarang = `${jam}:${menit}`;
+
+        document.getElementById('jam').innerText = `${jam}:${menit}:${detik}`;
+
+        const opsiTanggal = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
+        document.getElementById('tanggal').innerText = sekarang.toLocaleDateString('id-ID', opsiTanggal);
+
+        // Cek apakah ada jadwal yang cocok di detik ke-00
+        if (detik === "00" && sudahBunyiMenitIni !== waktuSekarang) {
+            const cocok = jadwalBel.find(j => j.waktu === waktuSekarang);
+            if (cocok) {
+                sudahBunyiMenitIni = waktuSekarang;
+                bunyikanBel(cocok.teks);
+            }
+        }
+    }
+
+    renderTabel();
+    setInterval(updateWaktu, 1000);
+    updateWaktu();
+</script>
+
+</body>
+</html>
